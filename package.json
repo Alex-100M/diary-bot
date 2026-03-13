@@ -1,0 +1,17 @@
+{
+  "name": "diary-bot",
+  "version": "1.0.0",
+  "description": "Success diary Telegram bot with AI analysis",
+  "main": "bot.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node bot.js",
+    "analyze": "node analyzer.js"
+  },
+  "dependencies": {
+    "axios": "^1.6.0",
+    "dotenv": "^16.0.0",
+    "telegraf": "^4.14.0",
+    "telegraf-wizard": "^0.0.8"
+  }
+}
