@@ -1,6 +1,7 @@
 const { Telegraf } = require('telegraf');
 const fs = require('fs');
 const path = require('path');
+const axios = require('axios');
 require('dotenv').config();
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
@@ -36,6 +37,95 @@ const saveEntry = (entry) => {
   fs.writeFileSync(filePath, JSON.stringify(entry, null, 2));
 };
 
+// Get last 7 days entries
+const getWeekEntries = () => {
+  const entries = [];
+  for (let i = 0; i < 7; i++) {
+    const date = new Date();
+    date.setDate(date.getDate() - i);
+    const dateStr = date.toISOString().split('T')[0];
+    const entry = loadEntry(dateStr);
+    if (entry.done) {
+      entries.unshift(entry);
+    }
+  }
+  return entries;
+};
+
+// Analyze week with Claude
+const analyzeWeek = async () => {
+  const entries = getWeekEntries();
+  
+  if (entries.length === 0) {
+    return 'Нет записей за последние 7 дней.';
+  }
+
+  const summary = entries
+    .map((e, i) => 
+      `День ${i + 1} (${e.date}):\n` +
+      `Хорошее: ${e.done}\n` +
+      `Благодарен: ${e.grateful}\n` +
+      `Завтра: ${e.goalsToday}\n` +
+      `Неделя: ${e.goalsWeek}\n` +
+      `Месяц: ${e.goalsMonth}\n` +
+      `Установка: ${e.beliefs}`
+    )
+    .join('\n\n');
+
+  const prompt = `Ты личный коуч Алекса. Проанализируй его дневник успеха за неделю.
+
+ЗАПИСИ:
+${summary}
+
+Дай анализ в таком формате:
+
+📊 **АНАЛИЗ НЕДЕЛИ**
+
+🔥 **Что хорошо:**
+- (2-3 конкретных наблюдения)
+
+⚠️ **Где проблемы:**
+- (2-3 области для улучшения)
+
+📈 **Тренды:**
+- (паттерны, которые ты видишь)
+
+💡 **3 совета на следующую неделю:**
+1. (конкретный совет)
+2. (конкретный совет)
+3. (конкретный совет)
+
+Будь прямолинеен, без воды. Помни стиль Алекса: системность, прямота, результаты.`;
+
+  try {
+    const response = await axios.post(
+      'https://api.anthropic.com/v1/messages',
+      {
+        model: 'claude-3-5-haiku-20241022',
+        max_tokens: 1024,
+        messages: [
+          {
+            role: 'user',
+            content: prompt
+          }
+        ]
+      },
+      {
+        headers: {
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+          'x-api-key': process.env.ANTHROPIC_API_KEY
+        }
+      }
+    );
+
+    return response.data.content[0].text;
+  } catch (err) {
+    console.error('Claude error:', err.message);
+    return '❌ Ошибка анализа. Попробуй позже.';
+  }
+};
+
 // Main menu keyboard
 const mainMenuKeyboard = {
   reply_markup: {
@@ -46,6 +136,9 @@ const mainMenuKeyboard = {
       ],
       [
         { text: '📚 Все записи', callback_data: 'list' },
+        { text: '📊 Анализ', callback_data: 'analyze' }
+      ],
+      [
         { text: '❓ Помощь', callback_data: 'help' }
       ]
     ]
@@ -154,6 +247,41 @@ bot.action('list', async ctx => {
   ctx.answerCbQuery();
 });
 
+// Анализ недели
+bot.action('analyze', async ctx => {
+  await ctx.editMessageText(
+    '🔄 <b>Анализирую неделю...</b>\n\n' +
+    '<i>Секундочку...</i>',
+    { parse_mode: 'HTML' }
+  );
+
+  try {
+    const analysis = await analyzeWeek();
+    
+    await ctx.editMessageText(
+      analysis,
+      {
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '← Назад', callback_data: 'back' }]
+          ]
+        }
+      }
+    );
+  } catch (err) {
+    await ctx.editMessageText(
+      '❌ Ошибка анализа',
+      {
+        parse_mode: 'HTML',
+        ...mainMenuKeyboard
+      }
+    );
+  }
+  
+  ctx.answerCbQuery();
+});
+
 // Просмотр конкретной даты
 bot.action(/^view_(.+)$/, async ctx => {
   const date = ctx.match[1];
@@ -204,7 +332,8 @@ bot.action('help', async ctx => {
     '📔 <b>ДНЕВНИК УСПЕХА</b>\n\n' +
     '✍️ <b>Новый дневник</b>\n' +
     '👁️ <b>Просмотр</b> - сегодня\n' +
-    '📚 <b>Все записи</b> - история\n\n' +
+    '📚 <b>Все записи</b> - история\n' +
+    '📊 <b>Анализ</b> - AI разбор недели\n\n' +
     '<b>4 вопроса:</b>\n' +
     '1. Что хорошего?\n' +
     '2. За что благодарен?\n' +
@@ -246,7 +375,6 @@ bot.on('text', async ctx => {
         { parse_mode: 'HTML' }
       );
       
-      // Удаляем ответ пользователя
       await ctx.deleteMessage();
       return;
     }
@@ -366,7 +494,7 @@ bot.on('text', async ctx => {
 });
 
 bot.launch();
-console.log('✅ Diary bot v2 - clean history mode');
+console.log('✅ Diary bot v3 - with AI analysis');
 
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
