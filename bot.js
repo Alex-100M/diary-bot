@@ -56,8 +56,8 @@ const mainMenuKeyboard = {
 bot.command('start', ctx => {
   ctx.reply(
     '📔 <b>ДНЕВНИК УСПЕХА</b>\n\n' +
-    'Твой ежедневный инструмент для трансформации.\n\n' +
-    '<i>Помни: 4 записи в день = изменение жизни</i>',
+    'Твой личный ежедневный инструмент.\n\n' +
+    '<i>Помни: постоянство = трансформация</i>',
     {
       parse_mode: 'HTML',
       ...mainMenuKeyboard
@@ -71,16 +71,17 @@ bot.action('diary', async ctx => {
   
   userState[userId] = {
     step: 1,
-    entry: loadEntry()
+    entry: loadEntry(),
+    messageId: null
   };
 
-  await ctx.editMessageText(
-    '📝 <b>ДНЕВНИК УСПЕХА (4 вопроса)</b>\n\n' +
-    '1️⃣ Что хорошего я сделал сегодня?\n\n' +
-    '<i>Пиши ответ...</i>',
+  const msg = await ctx.editMessageText(
+    '📝 <b>ДНЕВНИК (1/4)</b>\n\n' +
+    '✨ Что хорошего я сделал сегодня?',
     { parse_mode: 'HTML' }
   );
   
+  userState[userId].messageId = msg.message_id;
   ctx.answerCbQuery();
 });
 
@@ -89,24 +90,25 @@ bot.action('view', async ctx => {
   
   if (!entry.done) {
     await ctx.editMessageText(
-      '📭 <b>Нет записей на сегодня</b>\n\n' +
-      'Нажми "Новый дневник" чтобы начать',
+      '📭 <b>Нет записей на сегодня</b>',
       { parse_mode: 'HTML', ...mainMenuKeyboard }
     );
   } else {
     await ctx.editMessageText(
-      '📖 <b>ДНЕВНИК СЕГОДНЯ</b>\n\n' +
-      `📅 <b>${entry.date}</b>\n\n` +
-      `✨ <b>Хорошее:</b>\n<code>${entry.done}</code>\n\n` +
-      `🙏 <b>Благодарность:</b>\n<code>${entry.grateful}</code>\n\n` +
-      `🎯 <b>Цели:</b>\n` +
-      `  📌 Завтра: <code>${entry.goalsToday}</code>\n` +
-      `  📅 Неделя: <code>${entry.goalsWeek}</code>\n` +
-      `  📆 Месяц: <code>${entry.goalsMonth}</code>\n\n` +
-      `💡 <b>Установка:</b>\n<code>${entry.beliefs}</code>`,
+      '📖 <b>ДНЕВНИК</b> ' + entry.date + '\n\n' +
+      `✨ ${entry.done}\n` +
+      `🙏 ${entry.grateful}\n` +
+      `📌 Завтра: ${entry.goalsToday}\n` +
+      `📅 Неделя: ${entry.goalsWeek}\n` +
+      `📆 Месяц: ${entry.goalsMonth}\n` +
+      `💡 ${entry.beliefs}`,
       {
         parse_mode: 'HTML',
-        ...mainMenuKeyboard
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '← Назад', callback_data: 'back' }]
+          ]
+        }
       }
     );
   }
@@ -115,44 +117,99 @@ bot.action('view', async ctx => {
 });
 
 bot.action('list', async ctx => {
-  const files = fs.readdirSync(diaryDir).sort().reverse().slice(0, 7);
+  const files = fs.readdirSync(diaryDir)
+    .filter(f => f.endsWith('.json'))
+    .sort()
+    .reverse();
   
   if (files.length === 0) {
     await ctx.editMessageText(
-      '📭 <b>Записей нет</b>\n\nНачни с "Новый дневник"',
+      '📭 <b>Записей нет</b>',
       { parse_mode: 'HTML', ...mainMenuKeyboard }
     );
-  } else {
-    let msg = '📚 <b>ПОСЛЕДНИЕ ЗАПИСИ</b>\n\n';
-    files.forEach((f, i) => {
-      msg += `${i + 1}. 📝 ${f.replace('.json', '')}\n`;
-    });
-    
-    await ctx.editMessageText(msg, {
+    ctx.answerCbQuery();
+    return;
+  }
+
+  // Создаём кнопки для каждой даты
+  const buttons = files.slice(0, 20).map(f => {
+    const date = f.replace('.json', '');
+    return [{ text: '📝 ' + date, callback_data: 'view_' + date }];
+  });
+
+  await ctx.editMessageText(
+    '📚 <b>ВСЕ ЗАПИСИ</b>\n\n' +
+    'Нажми на дату для просмотра:',
+    {
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          ...buttons,
+          [{ text: '← Назад', callback_data: 'back' }]
+        ]
+      }
+    }
+  );
+  
+  ctx.answerCbQuery();
+});
+
+// Просмотр конкретной даты
+bot.action(/^view_(.+)$/, async ctx => {
+  const date = ctx.match[1];
+  const entry = loadEntry(date);
+  
+  if (!entry.done) {
+    await ctx.answerCbQuery('Нет данных', true);
+    return;
+  }
+
+  await ctx.editMessageText(
+    '📖 <b>ДНЕВНИК</b> ' + date + '\n\n' +
+    `✨ <b>Хорошее:</b>\n${entry.done}\n\n` +
+    `🙏 <b>Благодарность:</b>\n${entry.grateful}\n\n` +
+    `📌 <b>Завтра:</b>\n${entry.goalsToday}\n\n` +
+    `📅 <b>Неделя:</b>\n${entry.goalsWeek}\n\n` +
+    `📆 <b>Месяц:</b>\n${entry.goalsMonth}\n\n` +
+    `💡 <b>Установка:</b>\n${entry.beliefs}`,
+    {
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '← Все записи', callback_data: 'list' }],
+          [{ text: '← На главную', callback_data: 'back' }]
+        ]
+      }
+    }
+  );
+  
+  ctx.answerCbQuery();
+});
+
+// Назад на главное меню
+bot.action('back', async ctx => {
+  await ctx.editMessageText(
+    '📔 <b>ДНЕВНИК УСПЕХА</b>\n\n' +
+    'Твой личный ежедневный инструмент.',
+    {
       parse_mode: 'HTML',
       ...mainMenuKeyboard
-    });
-  }
-  
+    }
+  );
   ctx.answerCbQuery();
 });
 
 bot.action('help', async ctx => {
   await ctx.editMessageText(
     '📔 <b>ДНЕВНИК УСПЕХА</b>\n\n' +
-    '✍️ <b>Новый дневник</b> - 4 вопроса\n' +
-    '👁️ <b>Просмотр</b> - дневник на сегодня\n' +
-    '📚 <b>Все записи</b> - история записей\n\n' +
-    '<b>4 вопроса дневника:</b>\n' +
-    '1️⃣ Что хорошего я сделал?\n' +
-    '2️⃣ За что благодарен?\n' +
-    '3️⃣ Цели (завтра/неделя/месяц)\n' +
-    '6️⃣ Моя установка\n\n' +
-    '<b>Как использовать:</b>\n' +
-    '1. Нажми "Новый дневник"\n' +
-    '2. Отвечай на каждый вопрос\n' +
-    '3. После всех - сохранится автоматически\n\n' +
-    '🚀 <i>Постоянство = результаты</i>',
+    '✍️ <b>Новый дневник</b>\n' +
+    '👁️ <b>Просмотр</b> - сегодня\n' +
+    '📚 <b>Все записи</b> - история\n\n' +
+    '<b>4 вопроса:</b>\n' +
+    '1. Что хорошего?\n' +
+    '2. За что благодарен?\n' +
+    '3. Цели (завтра/неделя/месяц)\n' +
+    '4. Установка',
     {
       parse_mode: 'HTML',
       ...mainMenuKeyboard
@@ -166,115 +223,150 @@ bot.action('help', async ctx => {
 bot.on('text', async ctx => {
   const userId = ctx.from.id;
   
-  // Only process if user is in diary flow
   if (!userState[userId] || !userState[userId].step) {
     return;
   }
 
   const state = userState[userId];
   const step = state.step;
+  const text = ctx.message.text;
 
-  // Step 1: Save answer 1
-  if (step === 1) {
-    state.entry.done = ctx.message.text;
-    state.step = 2;
-    
-    await ctx.reply(
-      '2️⃣ За что я благодарен сегодня?\n\n' +
-      '<i>3-5 вещей, людей или событий</i>',
-      { parse_mode: 'HTML' }
-    );
-    return;
-  }
+  try {
+    // Step 1: Хорошее
+    if (step === 1) {
+      state.entry.done = text;
+      state.step = 2;
+      
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        state.messageId,
+        null,
+        '📝 <b>ДНЕВНИК (2/4)</b>\n\n' +
+        '🙏 За что я благодарен?',
+        { parse_mode: 'HTML' }
+      );
+      
+      // Удаляем ответ пользователя
+      await ctx.deleteMessage();
+      return;
+    }
 
-  // Step 2: Save answer 2
-  if (step === 2) {
-    state.entry.grateful = ctx.message.text;
-    state.step = 3; // Подвопрос 1 в вопросе 3
-    
-    await ctx.reply(
-      '3️⃣ <b>Мои ЦЕЛИ</b>\n\n' +
-      '<b>📌 На ЗАВТРА</b> (1-3 конкретных дела)?\n\n' +
-      '<i>Специфичные, выполнимые</i>',
-      { parse_mode: 'HTML' }
-    );
-    return;
-  }
+    // Step 2: Благодарность
+    if (step === 2) {
+      state.entry.grateful = text;
+      state.step = 3;
+      
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        state.messageId,
+        null,
+        '📝 <b>ДНЕВНИК (3/4)</b>\n\n' +
+        '📌 Мои цели на ЗАВТРА?',
+        { parse_mode: 'HTML' }
+      );
+      
+      await ctx.deleteMessage();
+      return;
+    }
 
-  // Step 3: Цели на завтра (подвопрос 1)
-  if (step === 3) {
-    state.entry.goalsToday = ctx.message.text;
-    state.step = 3.5; // Переход к подвопросу 2
-    
-    await ctx.reply(
-      '<b>📅 На НЕДЕЛЮ</b> (2-3 амбициозные цели)?\n\n' +
-      '<i>Стратегические, но достижимые</i>',
-      { parse_mode: 'HTML' }
-    );
-    return;
-  }
+    // Step 3: Цели на завтра
+    if (step === 3) {
+      state.entry.goalsToday = text;
+      state.step = 3.5;
+      
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        state.messageId,
+        null,
+        '📝 <b>ДНЕВНИК (3/4)</b>\n\n' +
+        '📅 Мои цели на НЕДЕЛЮ?',
+        { parse_mode: 'HTML' }
+      );
+      
+      await ctx.deleteMessage();
+      return;
+    }
 
-  // Step 3.5: Цели на неделю (подвопрос 2)
-  if (step === 3.5) {
-    state.entry.goalsWeek = ctx.message.text;
-    state.step = 4; // Переход к подвопросу 3
-    
-    await ctx.reply(
-      '<b>📆 На МЕСЯЦ</b> (большие цели, 3-5 штук)?\n\n' +
-      '<i>Трансформационные, долгосрочные</i>',
-      { parse_mode: 'HTML' }
-    );
-    return;
-  }
+    // Step 3.5: Цели на неделю
+    if (step === 3.5) {
+      state.entry.goalsWeek = text;
+      state.step = 3.7;
+      
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        state.messageId,
+        null,
+        '📝 <b>ДНЕВНИК (3/4)</b>\n\n' +
+        '📆 Мои цели на МЕСЯЦ?',
+        { parse_mode: 'HTML' }
+      );
+      
+      await ctx.deleteMessage();
+      return;
+    }
 
-  // Step 4: Цели на месяц (подвопрос 3) → переход к вопросу 4
-  if (step === 4) {
-    state.entry.goalsMonth = ctx.message.text;
-    state.step = 5; // Финальный вопрос
-    
-    await ctx.reply(
-      '4️⃣ Моя установка на сегодня?\n\n' +
-      '<i>Ключевое убеждение или аффирмация</i>',
-      { parse_mode: 'HTML' }
-    );
-    return;
-  }
+    // Step 3.7: Цели на месяц
+    if (step === 3.7) {
+      state.entry.goalsMonth = text;
+      state.step = 4;
+      
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        state.messageId,
+        null,
+        '📝 <b>ДНЕВНИК (4/4)</b>\n\n' +
+        '💡 Моя установка на сегодня?',
+        { parse_mode: 'HTML' }
+      );
+      
+      await ctx.deleteMessage();
+      return;
+    }
 
-  // Step 5: Save answer 4 and finish
-  if (step === 5) {
-    state.entry.beliefs = ctx.message.text;
-    state.entry.updatedAt = new Date().toISOString();
-    
-    // Save
-    saveEntry(state.entry);
-    
-    // Show result with menu
-    const entry = state.entry;
-    await ctx.reply(
-      '✅ <b>Дневник сохранён!</b>\n\n' +
-      '📊 <b>Твои записи:</b>\n\n' +
-      `✨ <b>Хорошее:</b>\n<code>${entry.done}</code>\n\n` +
-      `🙏 <b>Благодарность:</b>\n<code>${entry.grateful}</code>\n\n` +
-      `🎯 <b>Цели:</b>\n` +
-      `  📌 Завтра: <code>${entry.goalsToday}</code>\n` +
-      `  📅 Неделя: <code>${entry.goalsWeek}</code>\n` +
-      `  📆 Месяц: <code>${entry.goalsMonth}</code>\n\n` +
-      `💡 <b>Установка:</b>\n<code>${entry.beliefs}</code>\n\n` +
-      '<i>Ты на пути к успеху 🚀</i>',
-      {
-        parse_mode: 'HTML',
-        ...mainMenuKeyboard
-      }
-    );
-    
-    // Clear state
-    delete userState[userId];
-    return;
+    // Step 4: Установка (финал)
+    if (step === 4) {
+      state.entry.beliefs = text;
+      state.entry.updatedAt = new Date().toISOString();
+      
+      // Save
+      saveEntry(state.entry);
+      
+      // Show final message
+      const entry = state.entry;
+      await ctx.telegram.editMessageText(
+        ctx.chat.id,
+        state.messageId,
+        null,
+        '✅ <b>ДНЕВНИК СОХРАНЁН</b>\n\n' +
+        `✨ <b>Хорошее:</b>\n${entry.done}\n\n` +
+        `🙏 <b>Благодарность:</b>\n${entry.grateful}\n\n` +
+        `📌 <b>Завтра:</b>\n${entry.goalsToday}\n\n` +
+        `📅 <b>Неделя:</b>\n${entry.goalsWeek}\n\n` +
+        `📆 <b>Месяц:</b>\n${entry.goalsMonth}\n\n` +
+        `💡 <b>Установка:</b>\n${entry.beliefs}`,
+        {
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '✓ Закрыть', callback_data: 'back' }]
+            ]
+          }
+        }
+      );
+      
+      await ctx.deleteMessage();
+      
+      // Clear state
+      delete userState[userId];
+      return;
+    }
+  } catch (err) {
+    console.error('Error:', err);
   }
 });
 
 bot.launch();
-console.log('✅ Diary bot started - 4 questions (3 sub-questions in Q3)');
+console.log('✅ Diary bot v2 - clean history mode');
 
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
